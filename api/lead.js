@@ -3,7 +3,9 @@
 //
 // Required env vars (set in Vercel project settings, never in code):
 //   TELEGRAM_BOT_TOKEN  - bot token from @BotFather
+//                         (fallbacks: mpf_hk, Mpfhk_bot, MPF_HK)
 //   TELEGRAM_CHAT_ID    - chat id that receives lead notifications
+//                         (fallback: CHAT_ID)
 // Optional:
 //   SHEET_WEBHOOK_URL   - Google Apps Script web-app URL that appends a row
 //
@@ -73,8 +75,9 @@ function telegramText(lead) {
 }
 
 async function sendTelegram(lead, env, fetchFn) {
-  const token = env.TELEGRAM_BOT_TOKEN;
-  const chatId = env.TELEGRAM_CHAT_ID;
+  const token =
+    env.TELEGRAM_BOT_TOKEN || env.mpf_hk || env.Mpfhk_bot || env.MPF_HK;
+  const chatId = env.TELEGRAM_CHAT_ID || env.CHAT_ID;
   if (!token || !chatId) return { configured: false, ok: false };
   const res = await fetchFn(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
