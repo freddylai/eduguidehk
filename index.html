@@ -44,6 +44,8 @@ footer{color:var(--muted);font-size:12px;padding:30px 0 44px;border-top:1px soli
 .school{margin-bottom:10px;padding:14px 16px}.school h3{font-size:16px}.school .meta{font-size:13px;color:var(--muted)}.school .fee{color:var(--teal);font-weight:800;font-size:18px}
 .tag{display:inline-block;border:1px solid var(--line);background:#f8fafc;border-radius:999px;padding:0 9px;font-size:11.5px;color:var(--muted);margin-right:5px}
 .sbtn{background:#fff;color:var(--teal);border:1px solid var(--teal);border-radius:9px;padding:7px 12px;font-size:13px;cursor:pointer;margin:8px 6px 0 0}
+.school.clickable{cursor:pointer}.school.clickable:hover{border-color:var(--teal)}
+.levelhead{font-weight:800;color:var(--ink);margin:18px 0 8px;font-size:15px}
 .detail{display:none;font-size:13px;margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
 #tray{position:sticky;bottom:14px;background:#fff;border:1px solid var(--teal);border-radius:14px;padding:12px 16px;display:none;z-index:8;box-shadow:0 8px 30px rgba(0,0,0,.12)}
 #selectedBox{display:none;background:var(--cream);border:1px solid #ead9a8;border-radius:12px;padding:12px 16px;margin-bottom:14px;font-size:14px}
@@ -303,7 +305,7 @@ function calc(){
  $("ageV").textContent=age;$("tageV").textContent=tage;$("yrsV").textContent=yrs;$("infV").textContent=$("inf").value;$("retV").textContent=$("ret").value;
  const yearsTo=Math.max(0,tage-age);
  let perYearHKD;
- if(window._selectedSchool&&window._selectedSchool.t!=null){perYearHKD=(window._selectedSchool.t+(window._selectedSchool.liv||0))*(FX[window._selectedSchool.cur]||1);}
+ if(window._selectedSchool&&validFee(window._selectedSchool.t)){perYearHKD=(window._selectedSchool.t+(window._selectedSchool.liv||0))*(FX[window._selectedSchool.cur]||1);}
  else{const perYearLocal=c.tuition[level][tier]+c.living;perYearHKD=perYearLocal*FX[c.cur];}
  let total=0;for(let i=0;i<yrs;i++)total+=perYearHKD*Math.pow(1+inf,yearsTo+i);
  const months=yearsTo*12,mr=Math.pow(1+ret,1/12)-1;
@@ -370,10 +372,21 @@ $("submitBtn").addEventListener("click",()=>{
 const SCHOOLS=window.SCHOOLS||[], COV=window.COVERAGE||{};
 (function(){const D=window.DICTS||{};for(const r of SCHOOLS)for(const f of["src","url","basis","chk","yr","a","web","pid"])if(typeof r[f]==="number")r[f]=D[f][r[f]];})();
 const esc=s=>String(s??"").replace(/[&<>"]/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m]));
-const annualFee=r=>r.t!=null?r.t:(r.tot!=null?r.tot/Math.max(r.dur||1,1):null);
+// Placeholder fees (e.g. AUD 1 exchange records in CRICOS) are not real
+// prices: treat <=100 in any currency as no published fee everywhere
+// (display, fee range, budget filter, cheapest sort, calculator).
+const validFee=v=>v!=null&&v>100;
+const isJunkFee=r=>(r.t!=null&&!validFee(r.t))||(r.tot!=null&&!validFee(r.tot));
+const annualFee=r=>validFee(r.t)?r.t:(validFee(r.tot)?r.tot/Math.max(r.dur||1,1):null);
 const feeHKD=r=>{const a=annualFee(r);return a==null?null:a*(FX[r.cur]||1);};
-const feeText=r=>r.t!=null?`${r.cur} ${Math.round(r.t).toLocaleString()}/年`:
- r.tot!=null?`${r.cur} ${Math.round(r.tot).toLocaleString()}（全程${r.dur?`，${r.dur} 年`:"，年期未有公開數據"}）`:"未有公開數據";
+const feeText=r=>validFee(r.t)?`${r.cur} ${Math.round(r.t).toLocaleString()}/年`:
+ validFee(r.tot)?`${r.cur} ${Math.round(r.tot).toLocaleString()}（全程${r.dur?`，${r.dur} 年`:"，年期未有公開數據"}）`:"學費未有公開數據";
+// School identity is country+name (e.g. University of New England exists in
+// both Australia and the US; name-only matching mixed them).
+const schoolKey=r=>r.c+"|"+r.i;
+const schoolMatch=(r,key)=>!key||schoolKey(r)===key;
+const LEVEL_RANK={"中學寄宿":0,"Primary School Studies":1,"Junior Secondary Studies":2,"Senior Secondary Certificate of Education":3,"Certificate I":4,"Certificate II":5,"Certificate III":6,"Certificate IV":7,"證書":8,"Vocational Short Course":9,"Diploma":10,"Advanced Diploma":11,"Associate Degree":12,"副學士":12,"學士":13,"Bachelor Degree":13,"Bachelor Honours Degree":14,"Graduate Certificate":15,"Graduate Diploma":16,"研究生":17,"Masters Degree (Coursework)":17,"Masters Degree (Research)":18,"Masters Degree (Extended)":18,"Doctoral Degree":19,"Non AQF Award":20,"未分類":21};
+const levelRank=l=>LEVEL_RANK[l]??15;
 // City select value is country-scoped ("英國|London") so same-named cities in
 // different countries (London UK vs London Canada) never mix.
 const cityMatch=(r,citySel)=>{
@@ -424,7 +437,7 @@ function upstreamBase(includeSchool){
  return SCHOOLS.filter(r=>{
   if(fc&&r.c!==fc)return false;
   if(city&&!cityMatch(r,city))return false;
-  if(includeSchool&&school&&r.i!==school)return false;
+  if(includeSchool&&school&&!schoolMatch(r,school))return false;
   return true;});
 }
 function fillCities(){
@@ -451,10 +464,10 @@ function fillCities(){
 }
 function fillSchools(){
  const cur=$("fSchool").value,sel=$("fSchool"),m={};
- upstreamBase(false).forEach(r=>{if(!m[r.i])m[r.i]={n:0,ci:r.ci};m[r.i].n++;});
- const schools=Object.entries(m).sort((a,b)=>a[0].localeCompare(b[0]));
+ upstreamBase(false).forEach(r=>{const k=schoolKey(r);if(!m[k])m[k]={n:0,name:r.i,country:r.c,ci:r.ci};m[k].n++;});
+ const schools=Object.entries(m).sort((a,b)=>a[1].name.localeCompare(b[1].name)||a[1].country.localeCompare(b[1].country));
  sel.innerHTML=`<option value="">全部學校（${schools.length.toLocaleString()} 間）</option>`+
-  schools.map(([name,v])=>`<option value="${esc(name)}">${esc(name)}（${esc(v.ci)} · ${v.n.toLocaleString()} 條）</option>`).join("");
+  schools.map(([k,v])=>`<option value="${esc(k)}">${esc(v.name)}（${esc(v.country)}${v.ci?" · "+esc(v.ci):""} · ${v.n.toLocaleString()} 條）</option>`).join("");
  sel.value=m[cur]?cur:"";
 }
 function fillSubjects(){
@@ -475,23 +488,56 @@ function fillLevels(){
  sel.value=m[cur]?cur:"";
 }
 function refreshCascade(){fillCities();fillSchools();fillSubjects();fillLevels();}
-let filtered=[],shown=0;const PAGE=50;let tray=[];
+let filtered=[],shown=0,schoolGroups=[],lastLevel=null;const PAGE=50;let tray=[];
 function runFilter(){
  const fc=$("fCountry").value,city=$("fCity").value,school=$("fSchool").value,fl=$("fLevel").value,
  fs=$("fSubject").value,budget=+$("fBudget").value||Infinity,sort=$("fSort").value;
  filtered=SCHOOLS.filter(r=>{
   if(fc&&r.c!==fc)return false;
   if(city&&!cityMatch(r,city))return false;
-  if(school&&r.i!==school)return false;
+  if(school&&!schoolMatch(r,school))return false;
   if(fl&&r.l!==fl)return false;
   if(fs&&!matchSubject(r,fs))return false;
   if(budget!==Infinity&&(feeHKD(r)==null||feeHKD(r)>budget))return false;
   return true;});
- if(sort==="feeAsc")filtered.sort((a,b)=>(feeHKD(a)??1e18)-(feeHKD(b)??1e18));
- else if(sort==="feeDesc")filtered.sort((a,b)=>(feeHKD(b)??-1)-(feeHKD(a)??-1));
- else filtered.sort((a,b)=>a.i.localeCompare(b.i));
- shown=0;$("results").innerHTML="";
- $("resultCount").textContent=`搵到 ${filtered.length.toLocaleString()} 條紀錄`;
+ if(school){
+  // Course view: junk-fee records last, then grouped by level; the sort
+  // dropdown orders within each level group.
+  filtered.sort((a,b)=>{
+   const j=(isJunkFee(a)?1:0)-(isJunkFee(b)?1:0);if(j)return j;
+   const lv=levelRank(a.l)-levelRank(b.l);if(lv)return lv;
+   if(sort==="feeAsc")return (feeHKD(a)??1e18)-(feeHKD(b)??1e18)||(a.s||"").localeCompare(b.s||"");
+   if(sort==="feeDesc")return (feeHKD(b)??-1)-(feeHKD(a)??-1)||(a.s||"").localeCompare(b.s||"");
+   return (a.s||"").localeCompare(b.s||"");});
+  schoolGroups=[];
+ }else{
+  // School summary view: group matching records by school; course records
+  // only appear after a school is picked (card click or ③ dropdown).
+  const m=new Map();
+  for(const r of filtered){const k=schoolKey(r);
+   if(!m.has(k))m.set(k,{key:k,name:r.i,country:r.c,records:[],cities:new Set(),levels:new Set()});
+   const g=m.get(k);g.records.push(r);if(r.ci)g.cities.add(r.ci);if(r.l)g.levels.add(r.l);}
+  schoolGroups=[...m.values()];
+  for(const g of schoolGroups){
+   const annual=g.records.filter(r=>validFee(r.t)).map(r=>feeHKD(r));
+   const total=g.records.filter(r=>validFee(r.tot)).map(r=>r.tot*(FX[r.cur]||1));
+   g.minAnnual=annual.length?Math.min(...annual):null;
+   g.maxAnnual=annual.length?Math.max(...annual):null;
+   g.minTotal=total.length?Math.min(...total):null;
+   g.maxTotal=total.length?Math.max(...total):null;
+   g.rep=g.records.find(r=>hasStreet(r))||g.records[0];}
+  if(sort==="feeAsc")schoolGroups.sort((a,b)=>(a.minAnnual??a.minTotal??1e18)-(b.minAnnual??b.minTotal??1e18)||a.name.localeCompare(b.name));
+  else if(sort==="feeDesc")schoolGroups.sort((a,b)=>(b.maxAnnual??b.maxTotal??-1)-(a.maxAnnual??a.maxTotal??-1)||a.name.localeCompare(b.name));
+  else schoolGroups.sort((a,b)=>a.name.localeCompare(b.name)||a.country.localeCompare(b.country));
+ }
+ shown=0;lastLevel=null;$("results").innerHTML="";
+ if(school){
+  const name=school.slice(school.indexOf("|")+1);
+  $("resultCount").textContent=`${name}：${filtered.length.toLocaleString()} 條課程／紀錄`;
+  $("results").innerHTML='<button class="sbtn" data-back-schools="1">← 返回學校清單</button>';
+ }else{
+  $("resultCount").textContent=`搵到 ${schoolGroups.length.toLocaleString()} 間學校（${filtered.length.toLocaleString()} 條課程／紀錄）— 撳學校先睇課程`;
+ }
  renderMore();
 }
 const CTRL_LABEL={"1":"公立","2":"私立非牟利","3":"私立牟利"};
@@ -508,7 +554,7 @@ function detailExtra(r){
  if(r.sat!=null)admBits.push(`SAT 平均分 ${r.sat}`);
  if(r.act!=null)admBits.push(`ACT 中點分 ${r.act}`);
  if(admBits.length)out.push("入學數據："+admBits.join(" · ")+"（缺失唔代表易入或難入）");
- if(r.ntf!=null)out.push(`非學費收費估算：${r.cur} ${Math.round(r.ntf).toLocaleString()}/年（CRICOS 登記非學費總額÷年期）`);
+ if(validFee(r.ntf))out.push(`非學費收費估算：${r.cur} ${Math.round(r.ntf).toLocaleString()}/年（CRICOS 登記非學費總額÷年期）`);
  if(r.cities){const cs=r.cities.split("|"),extra=cs.find(x=>/^\+\d+$/.test(x));
   out.push("校區城市："+cs.filter(x=>!/^\+\d+$/.test(x)).map(esc).join("、")+(extra?`，另有 ${extra.slice(1)} 個城市`:""));}
  if(r.web){const href=/^https?:\/\//i.test(r.web)?r.web:"https://"+r.web;
@@ -516,20 +562,38 @@ function detailExtra(r){
  return out.length?out.join("<br>")+"<br>":"";
 }
 function renderMore(){
+ if(!$("fSchool").value){
+  const slice=schoolGroups.slice(shown,shown+PAGE);shown+=slice.length;
+  $("results").insertAdjacentHTML("beforeend",slice.map(g=>{
+   const cities=[...g.cities];
+   const levels=[...g.levels].sort((a,b)=>levelRank(a)-levelRank(b));
+   const fee=g.minAnnual!=null?`<span class="fee">年費約 ${fmt(g.minAnnual)}${g.maxAnnual>g.minAnnual?"–"+fmt(g.maxAnnual):""}/年</span>`:
+    g.minTotal!=null?`<span class="fee">全程學費約 ${fmt(g.minTotal)}${g.maxTotal>g.minTotal?"–"+fmt(g.maxTotal):""}</span><span class="meta">（非年費）</span>`:
+    '<span class="fee">學費未有公開數據</span>';
+   return `<div class="school clickable" data-open-school="${esc(g.key)}"><h3>${esc(g.name)}</h3>
+   <div class="meta">${esc(g.country)}${cities.length?" · "+esc(cities.slice(0,3).join("、"))+(cities.length>3?` 等 ${cities.length} 個城市`:""):""}</div>
+   <div class="meta">${addrLine(g.rep)} · ${mapsLink(g.rep)}</div>
+   <div style="margin:6px 0"><span class="tag">${g.records.length.toLocaleString()} 條課程／紀錄</span>${levels.map(l=>`<span class="tag">${esc(l)}</span>`).join("")}</div>
+   ${fee}
+   <div><button class="sbtn" data-open-school="${esc(g.key)}">睇課程 →</button></div></div>`;}).join(""));
+  $("moreBtn").style.display=shown<schoolGroups.length?"block":"none";
+  return;
+ }
  const slice=filtered.slice(shown,shown+PAGE);shown+=slice.length;
  $("results").insertAdjacentHTML("beforeend",slice.map(r=>{
   const idx=SCHOOLS.indexOf(r);
-  const fee=r.t!=null?`<span class="fee">${feeText(r)}</span> <span class="meta">≈ ${fmt(feeHKD(r))}/年</span>`:
-   r.tot!=null?`<span class="fee">${feeText(r)}</span> <span class="meta">≈ ${fmt(r.tot*(FX[r.cur]||1))}（全程）</span>`:
-   '<span class="fee">未有公開數據</span>';
-  return `<div class="school"><h3>${esc(r.i)}</h3>
+  const fee=validFee(r.t)?`<span class="fee">${feeText(r)}</span> <span class="meta">≈ ${fmt(feeHKD(r))}/年</span>`:
+   validFee(r.tot)?`<span class="fee">${feeText(r)}</span> <span class="meta">≈ ${fmt(r.tot*(FX[r.cur]||1))}（全程）</span>`:
+   '<span class="fee">學費未有公開數據</span>';
+  const head=r.l!==lastLevel?`<div class="levelhead">${esc(r.l||"未分類")}</div>`:"";lastLevel=r.l;
+  return head+`<div class="school"><h3>${esc(r.i)}</h3>
   <div class="meta">${esc(r.c)} · ${esc(r.ci)}</div><div class="meta">${addrLine(r)} · ${mapsLink(r)}</div>
   <div style="margin:6px 0"><span class="tag">${esc(r.l)}</span><span class="tag">${esc(r.basis||"")}</span><span class="tag">${esc(r.yr||"")} · 查核 ${esc(r.chk||"")}</span></div>
   <div class="meta">${esc((r.s||"").slice(0,180))}</div>${fee}
   ${r.l==="中學寄宿"?`<div class="meta">來源（彙編目錄，非逐校官方核實）：${esc(r.src||"")}</div>`:""}
   <div><button class="sbtn" onclick="toggleDetail(${idx},this)">詳情</button>
   <button class="sbtn" onclick="addTray(${idx})">加入比較</button>
-  ${r.t!=null?`<button class="sbtn" onclick="selectSchool(${idx})">用呢間計數 →</button>`:""}</div>
+  ${validFee(r.t)?`<button class="sbtn" onclick="selectSchool(${idx})">用呢間計數 →</button>`:""}</div>
   <div class="detail" id="d${idx}">學校地址：${addrLine(r)} · ${mapsLink(r)}<br>課程／學科：${esc(r.s)}<br>年期：${r.dur?r.dur+" 年":"未有公開數據"} · 生活費估算：${r.liv===0?"已包含在寄宿年費內":r.liv?r.cur+" "+Math.round(r.liv).toLocaleString()+"/年":"未有公開數據"}<br>${detailExtra(r)}
   來源：${esc(r.src)}（${esc(r.yr)}，查核 ${esc(r.chk)}）${r.url?` · <a href="${esc(r.url)}" target="_blank" rel="noopener" style="color:var(--gold2)">官方來源</a>`:""}<br>收費以學校官方公布為準。</div></div>`;}).join(""));
  $("moreBtn").style.display=shown<filtered.length?"block":"none";
@@ -545,7 +609,7 @@ function renderTray(){
  if(!tray.length){el.style.display="none";return;}
  el.style.display="block";
  el.innerHTML="<b>比較（"+tray.length+"/3）</b><div class='tblwrap' style='margin-top:8px'><table><tr><th>學校</th><th>課程</th><th>學費</th><th>連生活費</th><th></th></tr>"+
-  tray.map(idx=>{const r=SCHOOLS[idx];return `<tr><td>${esc(r.i)}<br><span class="meta">${esc(r.c)} ${esc(r.ci)}</span></td><td>${esc((r.s||"").slice(0,60))}</td><td>${r.t!=null?fmt(feeHKD(r))+"/年":r.tot!=null?fmt(r.tot*(FX[r.cur]||1))+`（全程${r.dur?"，"+r.dur+" 年":""}）`:"未有公開數據"}</td><td>${r.t!=null?fmt((r.t+(r.liv||0))*(FX[r.cur]||1))+"/年":r.tot!=null?fmt((r.tot+(r.liv||0)*Math.max(r.dur||1,1))*(FX[r.cur]||1))+"（全程連生活費估算）":"—"}</td><td><button class="sbtn" onclick="removeTray(${idx})">移除</button></td></tr>`;}).join("")+"</table></div>";
+  tray.map(idx=>{const r=SCHOOLS[idx];return `<tr><td>${esc(r.i)}<br><span class="meta">${esc(r.c)} ${esc(r.ci)}</span></td><td>${esc((r.s||"").slice(0,60))}</td><td>${validFee(r.t)?fmt(feeHKD(r))+"/年":validFee(r.tot)?fmt(r.tot*(FX[r.cur]||1))+`（全程${r.dur?"，"+r.dur+" 年":""}）`:"學費未有公開數據"}</td><td>${validFee(r.t)?fmt((r.t+(r.liv||0))*(FX[r.cur]||1))+"/年":validFee(r.tot)?fmt((r.tot+(r.liv||0)*Math.max(r.dur||1,1))*(FX[r.cur]||1))+"（全程連生活費估算）":"—"}</td><td><button class="sbtn" onclick="removeTray(${idx})">移除</button></td></tr>`;}).join("")+"</table></div>";
 }
 const COUNTRY_KEY={"英國":"uk","美國":"us","加拿大":"ca","澳洲":"au","紐西蘭":"nz"};
 window.selectSchool=idx=>{
@@ -557,6 +621,16 @@ window.selectSchool=idx=>{
  calc();document.getElementById("calc").scrollIntoView({behavior:"smooth"});
 };
 window.clearSchool=()=>{window._selectedSchool=null;$("selectedBox").style.display="none";calc();};
+window.openSchool=key=>{
+ const sel=$("fSchool");
+ if(![...sel.options].some(o=>o.value===key))return;
+ sel.value=key;fillSubjects();fillLevels();runFilter();
+ const db=$("db");if(db&&db.scrollIntoView)db.scrollIntoView({behavior:"smooth"});};
+$("results").addEventListener("click",e=>{
+ const back=e.target.closest("[data-back-schools]");
+ if(back){$("fSchool").value="";fillSubjects();fillLevels();runFilter();return;}
+ const open=e.target.closest("[data-open-school]");
+ if(open&&!e.target.closest("a"))openSchool(open.getAttribute("data-open-school"));});
 $("fCountry").addEventListener("change",()=>{$("fCity").value="";$("fSchool").value="";refreshCascade();runFilter();});
 $("fCity").addEventListener("change",()=>{$("fSchool").value="";fillSchools();fillSubjects();fillLevels();runFilter();});
 $("fSchool").addEventListener("change",()=>{fillSubjects();fillLevels();runFilter();});
