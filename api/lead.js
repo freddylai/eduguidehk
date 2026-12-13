@@ -113,6 +113,17 @@ function extractChatId(raw) {
   return match ? match[0] : "";
 }
 
+// Safe diagnostic for not_configured: variable NAMES only, never values,
+// plus whether a token-shaped / chat-id-shaped value was found anywhere.
+function envDiagnostic(env) {
+  const names = Object.keys(env || {}).filter((k) => !SYSTEM_ENV_PREFIX.test(k));
+  return {
+    envNames: names,
+    tokenShapeFound: !!findEnvValue(env, ["TELEGRAM_BOT_TOKEN"], extractToken),
+    chatShapeFound: !!findEnvValue(env, ["TELEGRAM_CHAT_ID"], extractChatId),
+  };
+}
+
 async function sendTelegram(lead, env, fetchFn) {
   const token = findEnvValue(
     env,
@@ -172,9 +183,12 @@ async function handleLead(body, env, fetchFn) {
     return { status: 200, json: { ok: true, delivered } };
   }
   const anyConfigured = results.telegram.configured || results.sheet.configured;
+  if (anyConfigured) {
+    return { status: 502, json: { ok: false, error: "delivery_failed", delivered } };
+  }
   return {
-    status: anyConfigured ? 502 : 503,
-    json: { ok: false, error: anyConfigured ? "delivery_failed" : "not_configured", delivered },
+    status: 503,
+    json: { ok: false, error: "not_configured", delivered, diagnostic: envDiagnostic(env) },
   };
 }
 
@@ -212,3 +226,4 @@ module.exports = async (req, res) => {
 module.exports.handleLead = handleLead;
 module.exports.validate = validate;
 module.exports.telegramText = telegramText;
+module.exports.envDiagnostic = envDiagnostic;
