@@ -81,31 +81,48 @@ const SYSTEM_ENV_PREFIX =
 
 // Find a config value by shape, whatever Key name it was saved under.
 // Preferred Keys win; otherwise scan user-added variables only.
-function findEnvValue(env, preferredKeys, pattern) {
+// Values are extracted, not required to match end-to-end, so a value
+// pasted with quotes, spaces or a label around it still works.
+function findEnvValue(env, preferredKeys, extract) {
   for (const key of preferredKeys) {
-    const value = env[key] && String(env[key]).trim();
-    if (value && pattern.test(value)) return value;
+    const value = env[key] && extract(String(env[key]));
+    if (value) return value;
   }
   for (const [key, raw] of Object.entries(env || {})) {
     if (SYSTEM_ENV_PREFIX.test(key)) continue;
-    const value = raw && String(raw).trim();
-    if (value && pattern.test(value)) return value;
+    const value = raw && extract(String(raw));
+    if (value) return value;
   }
   return "";
 }
 
+// Bot token: "<bot id>:<35-ish chars>", possibly pasted with whitespace
+// or surrounding text from BotFather's message.
+function extractToken(raw) {
+  const compact = raw.replace(/\s+/g, "");
+  const match = compact.match(/\d{6,}:[A-Za-z0-9_-]{30,}/);
+  return match ? match[0] : "";
+}
+
+// Chat id: digits only (negative for groups), at least 8 digits so
+// ports/years don't match. Tolerates "@", quotes or an "Id:" label,
+// but never lifts the bot id out of a token value.
+function extractChatId(raw) {
+  if (extractToken(raw)) return "";
+  const match = raw.replace(/[\s"']/g, "").match(/-?\d{8,16}/);
+  return match ? match[0] : "";
+}
+
 async function sendTelegram(lead, env, fetchFn) {
-  // Bot token shape: "<bot id>:<35-ish chars>". Chat id: digits only
-  // (negative for groups), at least 8 digits so ports/years don't match.
   const token = findEnvValue(
     env,
-    ["TELEGRAM_BOT_TOKEN", "mpf_hk", "Mpfhk_bot", "MPF_HK"],
-    /^\d{6,}:[A-Za-z0-9_-]{30,}$/
+    ["TELEGRAM_BOT_TOKEN", "mpf_hk", "Mpfhk_bot", "mpfhk_bot", "MPF_HK", "token"],
+    extractToken
   );
   const chatId = findEnvValue(
     env,
-    ["TELEGRAM_CHAT_ID", "CHAT_ID", "chat_id"],
-    /^-?\d{8,16}$/
+    ["TELEGRAM_CHAT_ID", "CHAT_ID", "chat_id", "chatid"],
+    extractChatId
   );
   if (!token || !chatId) return { configured: false, ok: false };
   const res = await fetchFn(`https://api.telegram.org/bot${token}/sendMessage`, {
