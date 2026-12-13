@@ -245,7 +245,9 @@ footer{color:var(--muted);font-size:12px;padding:30px 0 44px;border-top:1px soli
 <div><label>你嘅稱呼</label><input id="bName" placeholder="例如：陳先生"></div>
 <div><label>WhatsApp 電話（8位數字）</label><input id="bPhone" inputmode="numeric" maxlength="8" placeholder="例如：91234567"></div>
 </div>
-<button class="btn block" id="submitBtn">提交並 WhatsApp 確認</button>
+<button class="btn block" id="submitBtn">提交資料</button>
+<p id="leadStatus" class="note" role="status" aria-live="polite" style="display:none"></p>
+<a class="btn block outline" id="leadWhatsApp" target="_blank" rel="noopener" style="display:none;margin-top:8px">用 WhatsApp 直接聯絡</a>
 <p class="note">諮詢由持牌保險中介人提供，屆時會披露身份及所屬公司；如涉及儲蓄保險，演示收益分保證及非保證部分，唔係回報保證。本站內容只作教育資訊，唔構成個別財務建議。</p>
 </div>
 </section>
@@ -361,12 +363,43 @@ $("copyBtn").addEventListener("click",async()=>{try{await navigator.clipboard.wr
  <p class="src">${c.note} 來源及日期見頁尾。</p></div>`).join("");
 })();
 // optional consultation (no screening gate)
-$("submitBtn").addEventListener("click",()=>{
+// Lead capture: POST /api/lead first (Telegram + optional Sheet via
+// Vercel env vars). Only if that fails do we fall back to the WhatsApp
+// jump, and we tell the visitor, so a lead is never lost silently.
+$("submitBtn").addEventListener("click",async()=>{
  const name=$("bName").value.trim(),phone=$("bPhone").value.trim();
  if(!name||!/^\d{8}$/.test(phone)){alert("請填稱呼同8位數字 WhatsApp 電話");return;}
  const r=calc();
- const msg=`你好，我係${name}，想預約免費升學資金諮詢。\n小朋友年齡：${$("bAge").value}；目的地：${$("bDest").value}；入學時間：${$("bTime").value}。\n計數機結果：${r.c.name}${r.levelName}${r.yrs}年，預計總需要${fmt(r.total)}，每月需儲${fmt(r.reqMonthly)}。\n我電話：${phone}`;
- window.open("https://wa.me/85251829823?text="+encodeURIComponent(msg),"_blank");
+ const calcSummary=`${r.c.name}${r.levelName}${r.yrs}年，預計總需要${fmt(r.total)}，缺口${fmt(r.gap)}，每月需儲${fmt(r.reqMonthly)}`;
+ const msg=`你好，我係${name}，想預約免費升學資金諮詢。\n小朋友年齡：${$("bAge").value}；目的地：${$("bDest").value}；入學時間：${$("bTime").value}。\n計數機結果：${calcSummary}。\n我電話：${phone}`;
+ const waUrl="https://wa.me/85251829823?text="+encodeURIComponent(msg);
+ const btn=$("submitBtn"),status=$("leadStatus"),wa=$("leadWhatsApp");
+ wa.href=waUrl;
+ btn.disabled=true;btn.textContent="提交緊…";
+ status.style.display="block";status.textContent="提交緊，請稍等…";
+ let delivered=false;
+ try{
+  const ctrl=new AbortController();
+  const timer=setTimeout(()=>ctrl.abort(),8000);
+  const resp=await fetch("/api/lead",{method:"POST",headers:{"Content-Type":"application/json"},signal:ctrl.signal,body:JSON.stringify({
+   name,phone,whatsapp:phone,
+   childAge:$("bAge").value,destination:$("bDest").value,
+   budget:"",timeline:$("bTime").value,
+   calcSummary,source:"eduguidehk #funding"
+  })});
+  clearTimeout(timer);
+  const data=await resp.json().catch(()=>null);
+  delivered=!!(resp.ok&&data&&data.ok);
+ }catch(e){delivered=false;}
+ btn.disabled=false;btn.textContent="提交資料";
+ wa.style.display="block";
+ if(delivered){
+  status.textContent="✅ 已收到，我哋會聯絡你（1個工作天內 WhatsApp 確認）。想快啲傾，亦可以撳下面 WhatsApp 直接聯絡。";
+ }else{
+  status.textContent="⚠️ 網上提交暫時未能送出，唔好意思。請撳下面 WhatsApp 直接傳送，你嘅資料已經預填好，唔會唔見。";
+  const win=window.open(waUrl,"_blank");
+  if(!win)status.textContent+="（瀏覽器阻擋咗自動開啟，請手動撳下面掣。）";
+ }
 });
 // ---- School database ----
 const SCHOOLS=window.SCHOOLS||[], COV=window.COVERAGE||{};
