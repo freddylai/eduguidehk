@@ -374,7 +374,13 @@ const annualFee=r=>r.t!=null?r.t:(r.tot!=null?r.tot/Math.max(r.dur||1,1):null);
 const feeHKD=r=>{const a=annualFee(r);return a==null?null:a*(FX[r.cur]||1);};
 const feeText=r=>r.t!=null?`${r.cur} ${Math.round(r.t).toLocaleString()}/年`:
  r.tot!=null?`${r.cur} ${Math.round(r.tot).toLocaleString()}（全程${r.dur?`，${r.dur} 年`:"，年期未有公開數據"}）`:"未有公開數據";
-const cityMatch=(r,city)=>r.ci===city||!!(r.cities&&r.cities.split("|").some(x=>x.startsWith(city+" ")));
+// City select value is country-scoped ("英國|London") so same-named cities in
+// different countries (London UK vs London Canada) never mix.
+const cityMatch=(r,citySel)=>{
+ const sep=citySel.indexOf("|");if(sep<0)return false;
+ const country=citySel.slice(0,sep),city=citySel.slice(sep+1);
+ return r.c===country&&(r.ci===city||!!(r.cities&&r.cities.split("|").some(x=>x.startsWith(city+" "))));
+};
 const COUNTRY_EN={"英國":"United Kingdom","美國":"USA","加拿大":"Canada","澳洲":"Australia","紐西蘭":"New Zealand"};
 const hasStreet=r=>!!(r.a&&/\d/.test(r.a)&&!/^[^,]+, [A-Z]{2} \d{5}(-\d{4}|\d{4})?$/.test(r.a.trim()));
 const fullAddr=r=>{
@@ -423,12 +429,25 @@ function upstreamBase(includeSchool){
 }
 function fillCities(){
  const fc=$("fCountry").value,cur=$("fCity").value,sel=$("fCity");
- const m={};SCHOOLS.forEach(r=>{if((!fc||r.c===fc)&&r.ci)m[r.ci]=(m[r.ci]||0)+1;});
- const all=Object.entries(m).sort((a,b)=>b[1]-a[1]);
- const cities=fc?all:all.slice(0,200);
- sel.innerHTML=`<option value="">全部城市（${all.length.toLocaleString()} 個${fc?"":"，顯示最多紀錄200個，揀國家睇全部"}）</option>`+
-  cities.map(([c,n])=>`<option value="${esc(c)}">${esc(c)}（${n.toLocaleString()}）</option>`).join("");
- sel.value=cities.some(([c])=>c===cur)?cur:"";
+ // Key by country|city: counts and options are country-scoped even with no
+ // country selected, and labels disambiguate e.g. London（英國）vs London（加拿大）.
+ const m={};SCHOOLS.forEach(r=>{if((!fc||r.c===fc)&&r.ci){const k=r.c+"|"+r.ci;m[k]=(m[k]||0)+1;}});
+ const all=Object.entries(m).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+ let cities=all;
+ if(!fc){
+  // Top 200 by records, plus same-named variants in other countries placed
+  // right after their namesake (London（加拿大）5 would otherwise fall
+  // outside the top 200 and be unselectable without picking a country).
+  const top=all.slice(0,200),inTop=new Set(top.map(([k])=>k));
+  const byCity={};all.forEach(([k,n])=>{const city=k.slice(k.indexOf("|")+1);(byCity[city]=byCity[city]||[]).push([k,n]);});
+  cities=[];top.forEach(([k,n])=>{cities.push([k,n]);
+   const city=k.slice(k.indexOf("|")+1);
+   byCity[city].forEach(([k2,n2])=>{if(!inTop.has(k2))cities.push([k2,n2]);});});
+ }
+ sel.innerHTML=`<option value="">全部城市（${all.length.toLocaleString()} 個${fc?"":"，顯示最多紀錄200個＋同名城市其他國家版本，揀國家睇全部"}）</option>`+
+  cities.map(([k,n])=>{const sep=k.indexOf("|"),country=k.slice(0,sep),city=k.slice(sep+1);
+   return `<option value="${esc(k)}">${esc(city)}（${esc(country)}）${n.toLocaleString()}</option>`;}).join("");
+ sel.value=cities.some(([k])=>k===cur)?cur:"";
 }
 function fillSchools(){
  const cur=$("fSchool").value,sel=$("fSchool"),m={};
