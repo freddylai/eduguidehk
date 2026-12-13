@@ -3,9 +3,10 @@
 //
 // Required env vars (set in Vercel project settings, never in code):
 //   TELEGRAM_BOT_TOKEN  - bot token from @BotFather
-//                         (fallbacks: mpf_hk, Mpfhk_bot, MPF_HK)
 //   TELEGRAM_CHAT_ID    - chat id that receives lead notifications
-//                         (fallback: CHAT_ID)
+// The Key names above are preferred, but the values are also recognised
+// under any other user-added Key name (see findEnvValue), so a variable
+// saved as e.g. "mpf_hk" still works.
 // Optional:
 //   SHEET_WEBHOOK_URL   - Google Apps Script web-app URL that appends a row
 //
@@ -74,10 +75,38 @@ function telegramText(lead) {
   return lines.join("\n");
 }
 
+// Platform/runtime variables that must never be mistaken for user config.
+const SYSTEM_ENV_PREFIX =
+  /^(VERCEL_|AWS_|NODE|NPM_|CI$|HOME$|PATH$|PWD$|LANG$|TZ$|HOSTNAME$|SHLVL$|_|LAMBDA_|FUNCTIONS_|NOW_)/;
+
+// Find a config value by shape, whatever Key name it was saved under.
+// Preferred Keys win; otherwise scan user-added variables only.
+function findEnvValue(env, preferredKeys, pattern) {
+  for (const key of preferredKeys) {
+    const value = env[key] && String(env[key]).trim();
+    if (value && pattern.test(value)) return value;
+  }
+  for (const [key, raw] of Object.entries(env || {})) {
+    if (SYSTEM_ENV_PREFIX.test(key)) continue;
+    const value = raw && String(raw).trim();
+    if (value && pattern.test(value)) return value;
+  }
+  return "";
+}
+
 async function sendTelegram(lead, env, fetchFn) {
-  const token =
-    env.TELEGRAM_BOT_TOKEN || env.mpf_hk || env.Mpfhk_bot || env.MPF_HK;
-  const chatId = env.TELEGRAM_CHAT_ID || env.CHAT_ID;
+  // Bot token shape: "<bot id>:<35-ish chars>". Chat id: digits only
+  // (negative for groups), at least 8 digits so ports/years don't match.
+  const token = findEnvValue(
+    env,
+    ["TELEGRAM_BOT_TOKEN", "mpf_hk", "Mpfhk_bot", "MPF_HK"],
+    /^\d{6,}:[A-Za-z0-9_-]{30,}$/
+  );
+  const chatId = findEnvValue(
+    env,
+    ["TELEGRAM_CHAT_ID", "CHAT_ID", "chat_id"],
+    /^-?\d{8,16}$/
+  );
   if (!token || !chatId) return { configured: false, ok: false };
   const res = await fetchFn(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
